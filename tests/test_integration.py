@@ -11,6 +11,10 @@ class TestIntegration(unittest.TestCase):
         self.drag={'schema':'swift-drag-v1','issued_at':self.i,'status':'AVAILABLE','frames':[{'time':self.t,'status':'AVAILABLE','kp':4,'f107':150}]}
     def test_align(self):
         d=build(self.drag,self.now,'tec','ion',lambda u:{'tec':self.tec,'ion':self.ion}[u]);r=d['rows'][0];self.assertEqual((r['tec_kp'],r['drag_kp'],r['ion']['WAKKANAI']['scale']),(5,4,-2));self.assertEqual(len(d['rows']),145)
+    def test_swift_kp_optional(self):
+        p={'updated_at':self.i,'model':'SWIFT-Kp-AI-test','forecast':[{'time':self.t,'kp':6}]}
+        d=build(self.drag,self.now,'tec','ion',lambda u:{'tec':self.tec,'ion':self.ion,'swift':p}[u],swift_kp_url='swift');self.assertEqual(d['rows'][0]['swift_kp'],6)
+        p['updated_at']=iso(self.now+timedelta(hours=1));d=build(self.drag,self.now,'tec','ion',lambda u:{'tec':self.tec,'ion':self.ion,'swift':p}[u],swift_kp_url='swift');self.assertIsNone(d['rows'][0]['swift_kp'])
     def test_missing(self):
         def fail(u):raise OSError('offline')
         d=build(self.drag,self.now,'tec','ion',fail);self.assertIsNone(d['rows'][0]['tec_kp']);self.assertEqual(d['sources']['ION']['status'],'UNAVAILABLE');self.assertEqual(d['rows'][0]['drag_kp'],4)

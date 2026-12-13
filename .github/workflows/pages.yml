@@ -28,6 +28,10 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.mjs
       - name: Restore history branch
         run: |
           if git ls-remote --exit-code --heads origin swift-drag-history >/dev/null 2>&1; then
@@ -55,6 +59,7 @@ jobs:
           fi
       - name: Build read-only SWIFT integration dashboard
         env:
+          SWIFT_KP_URL: ${{ vars.SWIFT_KP_URL }}
           SWIFT_TEC_KP_URL: ${{ vars.SWIFT_TEC_KP_URL }}
           SWIFT_ION_ISCALE_URL: ${{ vars.SWIFT_ION_ISCALE_URL }}
         run: python scripts/integration.py --docs docs

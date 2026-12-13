@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {selectFactor,correctedRow} from '../docs/calibration.mjs';import {series} from '../docs/orbit-analysis-core.mjs';
+const d={alts:[400],incs:[98],b_ref:.02,model_factors:{'400:98':{emp:2,ai:3}},frames:[{hour:72,status:'AVAILABLE',rate_m_day:[[10]],quiet_rate_m_day:[[5]],loss_m:[[30]],quiet_m:[[15]]}]};
+test('consistent cumulative and timeline, quiet scaled too',()=>{const r=correctedRow(d,{alt:400,inc:98,loss_m:30,quiet_m:15,extra_m:15},'auto'),t=series(d,400,98,.02,'auto')[0];assert.equal(r.loss_m,t.loss);assert.equal(r.extra_m,t.extra);assert.equal(t.rate,30);assert.equal(t.model,'ai');});
+test('fallback chain and old forecast',()=>{const x={model_factors:{'400:98':{emp:2,ai:null}}};assert.deepEqual(selectFactor(x,400,98,'ai'),{model:'emp',factor:2});assert.deepEqual(selectFactor({},400,98,'auto'),{model:'base',factor:1});assert.equal(selectFactor(d,400,98,'base').factor,1);});
+test('null remains missing',()=>assert.equal(correctedRow(d,{alt:400,inc:98,loss_m:null},'auto').loss_m,null));

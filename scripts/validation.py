@@ -49,7 +49,8 @@ def score(issues,history,weather,now):
                 if abs(obs)>50000 or obs< -1000:continue
                 # Compare at approximate matched durations. Preserve signed observed changes.
                 factor=duration/p['horizon']; key=(ident,b['epoch'],p['horizon'])
-                row={'id':ident,'group':g,'horizon':p['horizon'],'issued_at':issue['issued_at'],'target':iso(end),'obs':obs,'base':p['base']*factor,'emp':p['emp']*factor,'ai':p['ai']*factor,'quiet':p['quiet']*factor,'kp':kp,'emp_available':p.get('emp_available',False),'ai_available':p.get('ai_available',False),'duration_h':duration,'epoch_end':b['epoch'],'available_at':b['received_at'],'start_offset_h':(utc(a['epoch'])-t).total_seconds()/3600,'end_offset_h':(utc(b['epoch'])-end).total_seconds()/3600}
+                row={'id':ident,'model_version':issue.get('model_version','legacy'),'group':g,'horizon':p['horizon'],'issued_at':issue['issued_at'],'target':iso(end),'obs':obs,'base':p['base']*factor,'emp':p['emp']*factor,'ai':p['ai']*factor,'quiet':p['quiet']*factor,'kp':kp,'emp_available':p.get('emp_available',False),'ai_available':p.get('ai_available',False),'duration_h':duration,'epoch_end':b['epoch'],'available_at':b['received_at'],'start_offset_h':(utc(a['epoch'])-t).total_seconds()/3600,'end_offset_h':(utc(b['epoch'])-end).total_seconds()/3600}
+                row['intervals']={m:[x*factor for x in bounds] for m,bounds in p.get('intervals',{}).items()}
                 gap=abs(row['start_offset_h'])+abs(row['end_offset_h'])
                 if key not in best or gap<best[key][0]:best[key]=(gap,row)
     return [v[1] for v in best.values()]

@@ -59,7 +59,19 @@ def ion_rows(p,now):
     if not out:raise ValueError('no prospective ION rows')
     return t,out
 
-def build(drag,now,tec_url,ion_url,fetch=get):
+def swift_kp_rows(p,now):
+    t=dt(p['updated_at'])
+    if not fresh(t,now) or not str(p.get('model','')).startswith('SWIFT-Kp-'):raise ValueError('stale or unrecognized SWIFT-Kp issue')
+    out={}
+    for r in p['forecast']:
+        try:
+            v=dt(r['time']);k=r['kp']
+            if t<=v<=t+timedelta(hours=72) and not v.minute and not v.second and not v.hour%3 and num(k,0,9):out[v]=k
+        except (KeyError,ValueError,TypeError):continue
+    if not out:raise ValueError('no prospective SWIFT-Kp slots')
+    return t,out
+
+def build(drag,now,tec_url,ion_url,fetch=get,swift_kp_url=None):
     if drag.get('schema')!='swift-drag-v1':raise ValueError('DRAG schema mismatch')
     issue=dt(drag['issued_at']);sources={};data={}
     for key,url,parser in [('TEC',tec_url,tec_rows),('ION',ion_url,ion_rows)]:
@@ -67,6 +79,12 @@ def build(drag,now,tec_url,ion_url,fetch=get):
             t,r=parser(fetch(url),now);data[key]=r;sources[key]={'status':'AVAILABLE','issued_at':iso(t)}
         except (OSError,ValueError,TypeError,KeyError,AttributeError) as e:
             sources[key]={'status':'UNAVAILABLE','reason':str(e)[:180]};data[key]={}
+    data['Kp']={}
+    if swift_kp_url:
+        try:
+            t,r=swift_kp_rows(fetch(swift_kp_url),now);data['Kp']=r;sources['Kp']={'status':'AVAILABLE','issued_at':iso(t)}
+        except (OSError,ValueError,TypeError,KeyError,AttributeError) as e:sources['Kp']={'status':'UNAVAILABLE','reason':str(e)[:180]}
+    else:sources['Kp']={'status':'NOT_CONFIGURED','reason':'Set SWIFT_KP_URL'}
     sources['DRAG']={'status':drag.get('status','UNKNOWN') if fresh(issue,now) else 'STALE','issued_at':iso(issue)}
     frames={}
     if fresh(issue,now):
@@ -83,11 +101,11 @@ def build(drag,now,tec_url,ion_url,fetch=get):
         slot=t.replace(hour=t.hour//3*3,minute=0)
         nearest=min(frames,key=lambda x:abs(x-t),default=None)
         f=frames[nearest] if nearest is not None and abs(nearest-t)<=timedelta(minutes=15) else {}
-        rows.append({'valid_at':iso(t),'tec_kp':data['TEC'].get(slot),'drag_kp':f.get('kp') if num(f.get('kp'),0,9) else None,'f107':f.get('f107') if num(f.get('f107'),0,500) else None,'drag_frame_at':iso(nearest) if f else None,'ion':{s:data['ION'].get((t,s)) for s in STATIONS}})
+        rows.append({'valid_at':iso(t),'tec_kp':data['TEC'].get(slot),'swift_kp':data['Kp'].get(slot),'drag_kp':f.get('kp') if num(f.get('kp'),0,9) else None,'f107':f.get('f107') if num(f.get('f107'),0,500) else None,'drag_frame_at':iso(nearest) if f else None,'ion':{s:data['ION'].get((t,s)) for s in STATIONS}})
     return {'schema':'swift-linked-research-v1','generated_at':iso(now),'sources':sources,'rows':rows,'links':{'TEC':BASE+'tec_tool_globalgrid_f107_copy/','ION':BASE+'SWIFT-ION/','DRAG':'./index.html'}}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--docs',type=Path,default=Path('docs'));a=p.parse_args();now=datetime.now(UTC)
-    d=json.loads((a.docs/'forecast.json').read_text());out=build(d,now,os.getenv('SWIFT_TEC_KP_URL') or DEFAULT_TEC,os.getenv('SWIFT_ION_ISCALE_URL') or DEFAULT_ION)
+    d=json.loads((a.docs/'forecast.json').read_text());out=build(d,now,os.getenv('SWIFT_TEC_KP_URL') or DEFAULT_TEC,os.getenv('SWIFT_ION_ISCALE_URL') or DEFAULT_ION,swift_kp_url=os.getenv('SWIFT_KP_URL'))
     tmp=a.docs/'integration.tmp';tmp.write_text(json.dumps(out,ensure_ascii=False,allow_nan=False,separators=(',',':')),encoding='utf-8');tmp.replace(a.docs/'integration.json');print('SWIFT integration',[(k,v['status']) for k,v in out['sources'].items()])
 if __name__=='__main__':main()
