@@ -53,6 +53,11 @@ jobs:
             git -C _history commit -m "Update research history $GITHUB_RUN_ID"
             git -C _history push origin HEAD:swift-drag-history
           fi
+      - name: Build read-only SWIFT integration dashboard
+        env:
+          SWIFT_TEC_KP_URL: ${{ vars.SWIFT_TEC_KP_URL }}
+          SWIFT_ION_ISCALE_URL: ${{ vars.SWIFT_ION_ISCALE_URL }}
+        run: python scripts/integration.py --docs docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
