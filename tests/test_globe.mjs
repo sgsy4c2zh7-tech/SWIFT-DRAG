@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {color,orbitPoint,interpolate,rank,frameAt,matching} from '../docs/globe-core.mjs';
+const map={issued_at:'2026-01-01T00:00:00Z',alts:[400],lats:[-90,0,90],lons:[-180,-90,0,90],frames:[{hour:0,logrho:[[[0,10,20,30],[0,10,20,30],[0,10,20,30]]]}]};
+test('equatorial and polar orbit geometry',()=>{assert.ok(Math.abs(orbitPoint(0,0,Math.PI/2).lat)<1e-9);assert.equal(orbitPoint(90,0,Math.PI/2).lat,90);assert.ok(Math.abs(orbitPoint(98,0,Math.PI/2).lat-82)<1e-9)});
+test('representative orbit closes',()=>{const a=orbitPoint(51.6,37,0),b=orbitPoint(51.6,37,2*Math.PI);assert.ok(Math.abs(a.lat-b.lat)<1e-8);assert.ok(Math.abs(a.lon-b.lon)<1e-8)});
+test('periodic longitude interpolation',()=>{assert.equal(interpolate(map,map.frames[0],'logrho',400,0,135),15);assert.equal(interpolate(map,map.frames[0],'logrho',400,0,180),0);assert.equal(interpolate(map,map.frames[0],'logrho',400,0,-225),15)});
+test('latitudes and missing data',()=>{assert.equal(interpolate(map,map.frames[0],'logrho',400,90,0),20);assert.equal(interpolate(map,null,'logrho',400,0,0),null);assert.equal(interpolate(map,map.frames[0],'logrho',500,0,0),null)});
+test('fixed scales distinguish signed anomaly and missing',()=>{assert.equal(color(-5,'extra_m'),'#a78bfa');assert.equal(color(null,'loss_m'),'#8492a0');assert.notEqual(color(5,'loss_m'),color(5000,'loss_m'))});
+test('ranking uses requested horizon and excludes missing',()=>{const r=rank([{horizon:24,loss_m:9},{horizon:72,loss_m:3},{horizon:72,loss_m:8},{horizon:72,loss_m:null}],72,'loss_m');assert.deepEqual(r.map(x=>x.loss_m),[8,3])});
+test('frame gap is not replaced by nearest data',()=>{assert.equal(frameAt(map,3),null);assert.equal(frameAt(map,0),map.frames[0])});
+test('same issue required',()=>{assert.equal(matching({issued_at:map.issued_at},map),true);assert.equal(matching({issued_at:'different'},map),false);assert.equal(matching({},{}),false)});
