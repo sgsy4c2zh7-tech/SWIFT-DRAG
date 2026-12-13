@@ -1,0 +1,68 @@
+name: Build and publish SWIFT-DRAG
+on:
+  workflow_dispatch:
+    inputs:
+      reset_fetch_block:
+        description: 'Reset CelesTrak error lock ONLY after investigating the error'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 */3 * * *'
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: swift-drag-history
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Restore history branch
+        run: |
+          if git ls-remote --exit-code --heads origin swift-drag-history >/dev/null 2>&1; then
+            git fetch origin swift-drag-history:refs/remotes/origin/swift-drag-history
+            git worktree add -b swift-drag-history _history origin/swift-drag-history
+          else
+            git worktree add --orphan -b swift-drag-history _history
+          fi
+      - name: Build forecast and aggregate verification
+        env:
+          DEBRIS_GROUPS: ${{ vars.DEBRIS_GROUPS }}
+          RESET: ${{ inputs.reset_fetch_block }}
+        run: |
+          opts=()
+          if [[ "$RESET" == true ]]; then opts+=(--reset-fetch-block); fi
+          python scripts/run.py --history _history --docs docs "${opts[@]}"
+      - name: Persist rolling history
+        run: |
+          git -C _history config user.name 'github-actions[bot]'
+          git -C _history config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C _history add -A
+          if ! git -C _history diff --cached --quiet; then
+            git -C _history commit -m "Update research history $GITHUB_RUN_ID"
+            git -C _history push origin HEAD:swift-drag-history
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

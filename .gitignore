@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+history/
+_history/
+docs/forecast.json
+docs/density.json
+data/input/*.csv
+!data/input/*.template.csv
