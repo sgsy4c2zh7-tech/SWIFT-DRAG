@@ -4,6 +4,7 @@ from datetime import datetime,timedelta,timezone
 from drivers import build,merge_obs,iso,utc
 from debris import parse_csv,sample,ingest,fetch_groups
 from model import forecast
+from f107 import update as update_f107
 from validation import score,corrections,cohorts,report,trends
 
 def read(p,default):
@@ -16,6 +17,10 @@ def publish(p,x):
 def main():
     p=argparse.ArgumentParser();p.add_argument('--history',type=Path,default=Path('history'));p.add_argument('--docs',type=Path,default=Path('docs'));p.add_argument('--input',type=Path,default=Path('data/input'));p.add_argument('--groups',default=os.getenv('DEBRIS_GROUPS',''));p.add_argument('--reset-fetch-block',action='store_true');a=p.parse_args();now=datetime.now(timezone.utc).replace(second=0,microsecond=0);h=a.history
     weather=read(h/'weather.json.gz',{'observed_kp':{},'observed_flux':{}});d=build(now);weather=merge_obs(weather,d,now);save(h/'weather.json.gz',weather)
+    solar,solar_archive=update_f107(now,weather,d,read(h/'f107_issues.json.gz',[]))
+    save(h/'f107_issues.json.gz',solar_archive);publish(a.docs/'f107.json',solar)
+    for r in solar['rows']:
+        d['daily_forecast'][r['date']].update(swift_f107=r['swift'],swift_mode=r['mode'])
     state=read(h/'fetch.json.gz',{});selected=read(h/'cohort.json.gz',{});old=read(h/'debris.json.gz',[]);rows=[];warnings=list(d['warnings']);
     if a.reset_fetch_block:state.pop('blocked',None)
     for f in sorted(a.input.glob('*.csv')):

@@ -7,3 +7,6 @@ docs/forecast.json
 docs/density.json
 data/input/*.csv
 !data/input/*.template.csv
+
+docs/f107.json
+docs/integration.json

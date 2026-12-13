@@ -30,7 +30,7 @@ def forecast(issue,archive,drivers,calc=density,step_minutes=30):
         rr=rate(o,np.array(ALT)[:,None]);rq=rate(oq,np.array(ALT)[:,None]);
         if prev is not None and valid:cum+=(rr+prev[0])*step_minutes*30;qc+=(rq+prev[1])*step_minutes*30
         prev=rr,rq;h=k*step_minutes/60
-        frames.append({'time':iso(t),'status':'AVAILABLE','mode':f['mode'],'flux_mode':f['flux_mode'],'f107a_mode':f['f107a_mode'],'kp':f['kp'],'f107':f['f107']})
+        frames.append({'time':iso(t),'status':'AVAILABLE','mode':f['mode'],'flux_mode':f['flux_mode'],'f107a_mode':f['f107a_mode'],'kp':f['kp'],'f107':f['f107'],'f107a':f['f107a'],'flux_days':f['flux_days'],'center_observed_days':f['center_observed_days'],'center_forecast_days':f['center_forecast_days']})
         # Dense map frames only every 3h, log density float32 for compact transport.
         if k%(180//step_minutes)==0:grids.append({'hour':h,'logrho':np.round(np.log10(g),3).tolist(),'ratio':np.round(g/quiet,3).tolist()})
         if h in (24,48,72) and valid:

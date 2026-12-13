@@ -23,7 +23,7 @@ def records(x):
     if isinstance(x,list) and x and isinstance(x[0],list):return [dict(zip(x[0],r)) for r in x[1:]]
     return x if isinstance(x,list) else []
 def build(now,fetch=get):
-    obs={}; estimated={}; pred={}; flux={}; day={}; warnings=[]
+    obs={}; estimated={}; pred={}; flux={}; day={}; warnings=[]; daily_issued_at=None
     for url in (KURL,FURL,DURL):
         try:
             x=fetch(url)
@@ -46,13 +46,14 @@ def build(now,fetch=get):
                     except (ValueError,TypeError,KeyError):continue
             else:
                 if utc(x['issued'])>now or now-utc(x['issued'])>timedelta(days=3):raise ValueError('stale or future issue')
+                daily_issued_at=iso(utc(x['issued']))
                 for r in x['data']:
                     try:
                         d=utc(r['time']).date().isoformat();k=r['metric'];v=float(r['value'])
                         if (k=='f107' and 50<=v<=400) or (k=='ap' and 0<=v<=400):day.setdefault(d,{})[k]=v
                     except (ValueError,KeyError,TypeError):continue
         except (OSError,ValueError,KeyError,TypeError) as e:warnings.append(url+': '+str(e)[:180])
-    return {'issued_at':iso(now),'observed_kp':obs,'estimated_kp':estimated,'predicted_kp':pred,'observed_flux':flux,'daily_forecast':day,'warnings':warnings}
+    return {'issued_at':iso(now),'observed_kp':obs,'estimated_kp':estimated,'predicted_kp':pred,'observed_flux':flux,'daily_forecast':day,'daily_issued_at':daily_issued_at,'warnings':warnings}
 def merge_obs(archive,new,now):
     cutoff=now-timedelta(days=365)
     for key in ('observed_kp','observed_flux'):
@@ -75,12 +76,24 @@ def forcing(t,issue,archive,drivers,quiet=False):
         vals.append(v)
     flux=archive['observed_flux'];prev=(t-timedelta(days=1)).date().isoformat();f=flux.get(prev)
     if f is not None and utc(f[0])<=issue:fv=f[1];fm='observed'
-    elif prev>=issue.date().isoformat() and 'f107' in daily.get(prev,{}):fv=daily[prev]['f107'];fm='forecast'
+    elif prev>=issue.date().isoformat() and 'f107' in daily.get(prev,{}):fv=daily[prev].get('swift_f107',daily[prev]['f107']);fm='swift_corrected' if daily[prev].get('swift_mode')=='ACTIVE' else 'forecast'
     else:
         candidates=[(d,v[1]) for d,v in flux.items() if d<=prev and utc(v[0])<=issue and utc(d)>=issue-timedelta(days=4)]
         if not candidates:return None
         fv=max(candidates)[1];fm='persistence'
     past=[v[1] for d,v in flux.items() if utc(v[0])<=issue and issue-timedelta(days=81)<=utc(d)<issue]
-    if len(past)<20:return None
+    # Centered on the target date, not on the issuance date.
+    center=[]; observed_n=0; forecast_n=0
+    for offset in range(-40,41):
+        d=(t.date()+timedelta(days=offset)).isoformat(); o=flux.get(d); p=daily.get(d,{})
+        if o is not None and utc(o[0])<=issue:
+            center.append(o[1]);observed_n+=1
+        elif d>=issue.date().isoformat() and 'f107' in p:
+            center.append(p.get('swift_f107',p['f107']));forecast_n+=1
+    if len(center)>=60 and observed_n>=25 and forecast_n>=25:
+        avg=mean(center);count=len(center);am='centered_81d' if count==81 else 'partial_centered_81d'
+    elif len(past)>=20:
+        avg=mean(past);count=len(past);am='trailing_81d' if count>=60 else 'short_trailing_proxy'
+    else:return None
     aa=[mean(vals[:8]),*vals[:4],mean(vals[4:12]),mean(vals[12:20])]
-    return {'f107':fv,'f107a':mean(past),'flux_days':len(past),'aps':[4.]*7 if quiet else aa,'mode':sorted(modes),'flux_mode':fm,'f107a_mode':'trailing_81d' if len(past)>=60 else 'short_trailing_proxy','kp':pred.get(iso(s),est.get(iso(s),obs.get(iso(s))))}
+    return {'f107':fv,'f107a':avg,'flux_days':count,'center_observed_days':observed_n,'center_forecast_days':forecast_n,'aps':[4.]*7 if quiet else aa,'mode':sorted(modes),'flux_mode':fm,'f107a_mode':am,'kp':pred.get(iso(s),est.get(iso(s),obs.get(iso(s))))}
