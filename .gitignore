@@ -10,3 +10,5 @@ data/input/*.csv
 
 docs/f107.json
 docs/integration.json
+
+docs/daily-loss.json

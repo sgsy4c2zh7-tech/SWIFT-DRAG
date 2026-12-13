@@ -136,3 +136,12 @@ def trends(matches):
             row[key]=round(median(vals),2) if len(vals)>=5 else None
         out.append(row)
     return out
+
+
+def merge_matches(previous,new,now):
+    """Freeze scored matches; retain independently of the short GP history."""
+    cutoff=now-timedelta(days=365);out={}
+    for r in [*previous,*new]:
+        if cutoff<=utc(r['target'])<=now and utc(r['available_at'])<=now:
+            out.setdefault((r['id'],r['epoch_end'],r['horizon']),r)
+    return sorted(out.values(),key=lambda r:(r['target'],r['group'],r['id'],r['horizon']))

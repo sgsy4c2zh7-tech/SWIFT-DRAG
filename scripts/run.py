@@ -2,10 +2,10 @@ import argparse,json,os,gzip,csv,sys
 from pathlib import Path
 from datetime import datetime,timedelta,timezone
 from drivers import build,merge_obs,iso,utc
-from debris import parse_csv,sample,ingest,fetch_groups
+from debris import parse_csv,sample,ingest,fetch_groups,resolve_groups,daily_loss,merge_daily_loss,ELEMENT_DAYS,LOSS_DAYS
 from model import forecast
 from f107 import update as update_f107
-from validation import score,corrections,cohorts,report,trends
+from validation import score,corrections,cohorts,report,trends,merge_matches
 
 def read(p,default):
     if not p.exists():return default
@@ -22,25 +22,32 @@ def main():
     for r in solar['rows']:
         d['daily_forecast'][r['date']].update(swift_f107=r['swift'],swift_mode=r['mode'])
     state=read(h/'fetch.json.gz',{});selected=read(h/'cohort.json.gz',{});old=read(h/'debris.json.gz',[]);rows=[];warnings=list(d['warnings']);
-    if a.reset_fetch_block:state.pop('blocked',None)
+    if a.reset_fetch_block:
+        state.pop('blocked',None);state.pop('last_error',None)
     for f in sorted(a.input.glob('*.csv')):
         if f.name.endswith('.template.csv'):continue
         try:rows+=parse_csv(f.read_text(encoding='utf-8-sig'),now)
         except (OSError,ValueError) as e:warnings.append(f.name+': '+str(e)[:120])
-    fetched,w=fetch_groups(state,now,[x.strip().lower() for x in a.groups.split(',') if x.strip()]);rows+=fetched;warnings+=w;save(h/'fetch.json.gz',state)
-    hist=ingest(old,sample(rows,selected),now);save(h/'debris.json.gz',hist);save(h/'cohort.json.gz',selected)
-    issues=read(h/'issues.json.gz',[]);cut=now-timedelta(days=365);issues=[i for i in issues if utc(i['issued_at'])>=cut];matches=score(issues,hist,weather,now);factors,ai,meta=corrections(matches,now)
+    groups=resolve_groups(a.groups);fetched,w=fetch_groups(state,now,groups);rows+=fetched;warnings+=w;save(h/'fetch.json.gz',state)
+    # Migrate old history before pruning; keep derived losses and frozen comparisons independently.
+    combined=ingest(old,sample(rows,selected),now,days=LOSS_DAYS)
+    actual=merge_daily_loss(read(h/'daily_loss.json.gz',[]),daily_loss(combined,now),now)
+    save(h/'daily_loss.json.gz',actual)
+    issues=read(h/'issues.json.gz',[]);cut=now-timedelta(days=LOSS_DAYS);issues=[i for i in issues if utc(i['issued_at'])>=cut]
+    matches=merge_matches(read(h/'matches.json.gz',[]),score(issues,combined,weather,now),now)
+    save(h/'matches.json.gz',matches)
+    hist=ingest(combined,[],now);save(h/'debris.json.gz',hist);save(h/'cohort.json.gz',selected)
+    factors,ai,meta=corrections(matches,now)
     try:result=forecast(now,weather,d)
     except (ImportError,ValueError,RuntimeError,OSError) as e:result={'issued_at':iso(now),'status':'MODEL_ERROR','rows':[],'frames':[],'map':{'frames':[]},'b_ref':.02};warnings.append('MSIS: '+str(e)[:200])
     group_rows=cohorts(result['rows'],factors,ai)
     if group_rows and not any(i['issued_at']==result['issued_at'] for i in issues):issues.append({'issued_at':result['issued_at'],'cohorts':group_rows})
     save(h/'issues.json.gz',issues)
-    # Historical verification calculated again from frozen issues and first-seen elements.
-    save(h/'matches.json.gz',matches)
     count={}
     for g in set(selected.values()):
         n=len({r['id'] for r in hist if r['group']==g});count[g]=n
-    result.update({'schema':'swift-drag-v1','cohorts':group_rows,'validation':report(matches),'trends':trends(matches),'calibration':meta,'coverage':count,'history':{'selected_n':len(selected),'epoch_n':len(hist),'issued_n':len(issues),'matched_n':len(matches),'fetch_blocked':bool(state.get('blocked')),'auto_groups_enabled':bool(a.groups)},'warnings':warnings,'assumptions':['Representative circular orbital populations; uniform plane/local-time sampling.','Fixed altitude, no drag feedback, no winds or corotation, reference CdA/m=0.02 m2/kg.','Quiet comparison holds solar flux fixed, all ap=4.','GP mean-motion-derived semi-major axis is a proxy, not precise observed height.','Empirical/AI cohort factors conflate density and effective area-to-mass; not independently validated density correction.']})
+    result.update({'schema':'swift-drag-v1','cohorts':group_rows,'validation':report(matches),'trends':trends(matches),'calibration':meta,'coverage':count,'history':{'selected_n':len({r['id'] for r in hist}),'epoch_n':len(hist),'issued_n':len(issues),'matched_n':len(matches),'fetch_blocked':bool(state.get('blocked')),'auto_groups_enabled':bool(groups),'element_retention_days':ELEMENT_DAYS,'loss_retention_days':LOSS_DAYS,'daily_loss_days':len({r['day'] for r in actual}),'last_fetch_attempt':state.get('last_attempt'),'last_fetch_success':state.get('last_success')},'warnings':warnings,'assumptions':['Representative circular orbital populations; uniform plane/local-time sampling.','Fixed altitude, no drag feedback, no winds or corotation, reference CdA/m=0.02 m2/kg.','Quiet comparison holds solar flux fixed, all ap=4.','GP mean-motion-derived semi-major axis is a proxy, not precise observed height.','Empirical/AI cohort factors conflate density and effective area-to-mass; not independently validated density correction.']})
+    publish(a.docs/'daily-loss.json',{'issued_at':iso(now),'retention_days':LOSS_DAYS,'rows':actual})
     maps=result.pop('map');publish(a.docs/'density.json',{'issued_at':result['issued_at'],**maps});publish(a.docs/'forecast.json',result)
     print(result['status'],'cohorts',len(group_rows),'samples',len(selected),'epochs',len(hist),'matches',len(matches),'warnings',warnings)
 if __name__=='__main__':main()
